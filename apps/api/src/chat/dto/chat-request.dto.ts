@@ -9,6 +9,7 @@ import {
   IsUrl,
   ValidateNested,
 } from 'class-validator';
+import { SUPPORTED_MODEL_PROVIDERS } from '../types/model-provider';
 
 export class ChatMessageDto {
   @IsIn(['user', 'assistant'])
@@ -100,6 +101,10 @@ export class ChatRequestDto {
   @IsString()
   @IsNotEmpty()
   message!: string;
+
+  @IsOptional()
+  @IsIn(SUPPORTED_MODEL_PROVIDERS)
+  provider?: (typeof SUPPORTED_MODEL_PROVIDERS)[number];
 
   @IsOptional()
   @IsString()

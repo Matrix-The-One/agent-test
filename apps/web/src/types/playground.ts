@@ -1,5 +1,7 @@
 export type ChatRole = 'user' | 'assistant'
 
+export type ModelProvider = 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi'
+
 export type McpTransport = 'streamable-http' | 'stdio'
 
 export interface KeyValuePair {
@@ -40,6 +42,7 @@ export interface ChatMessage {
 
 export interface ChatRequestPayload {
   message: string
+  provider: ModelProvider
   model: string
   systemPrompt: string
   messages: Array<Pick<ChatMessage, 'role' | 'content'>>
@@ -48,6 +51,7 @@ export interface ChatRequestPayload {
 }
 
 export interface ChatRuntimeMeta {
+  provider: ModelProvider
   model: string
   activeSkills: string[]
   activeMcpServers: string[]

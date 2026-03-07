@@ -1,15 +1,21 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  DEFAULT_PROVIDER,
+} from '@/lib/model-providers'
 import type { McpDefinition, SkillDefinition } from '@/types/playground'
 
 type PlaygroundStore = {
   apiBaseUrl: string
+  provider: 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi'
   model: string
   systemPrompt: string
   skills: SkillDefinition[]
   mcpServers: McpDefinition[]
   setApiBaseUrl: (value: string) => void
+  setProvider: (value: 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi') => void
   setModel: (value: string) => void
   setSystemPrompt: (value: string) => void
   addSkill: (skill: SkillDefinition) => void
@@ -35,11 +41,17 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
   persist(
     (set) => ({
       apiBaseUrl: '/api',
-      model: 'gpt-4.1-mini',
+      provider: DEFAULT_PROVIDER,
+      model: DEFAULT_MODEL_BY_PROVIDER[DEFAULT_PROVIDER],
       systemPrompt: '请把回答当成一次 agent 开发学习辅导。',
       skills: [demoSkill],
       mcpServers: [],
       setApiBaseUrl: (value) => set({ apiBaseUrl: value }),
+      setProvider: (value) =>
+        set(() => ({
+          provider: value,
+          model: DEFAULT_MODEL_BY_PROVIDER[value],
+        })),
       setModel: (value) => set({ model: value }),
       setSystemPrompt: (value) => set({ systemPrompt: value }),
       addSkill: (skill) => set((state) => ({ skills: [skill, ...state.skills] })),
@@ -83,6 +95,7 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         apiBaseUrl: state.apiBaseUrl,
+        provider: state.provider,
         model: state.model,
         systemPrompt: state.systemPrompt,
         skills: state.skills,

@@ -19,6 +19,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { streamChat } from '@/lib/chat-api'
+import { getProviderOption, MODEL_PROVIDER_OPTIONS } from '@/lib/model-providers'
 import { cn, formatTimestamp } from '@/lib/utils'
 import { usePlaygroundStore } from '@/store/use-playground-store'
 import type { ChatMessage, ChatRuntimeMeta } from '@/types/playground'
@@ -26,11 +27,13 @@ import type { ChatMessage, ChatRuntimeMeta } from '@/types/playground'
 function App() {
   const {
     apiBaseUrl,
+    provider,
     model,
     systemPrompt,
     skills,
     mcpServers,
     setApiBaseUrl,
+    setProvider,
     setModel,
     setSystemPrompt,
     addSkill,
@@ -57,6 +60,10 @@ function App() {
   const enabledMcpCount = useMemo(
     () => mcpServers.filter((server) => server.enabled).length,
     [mcpServers],
+  )
+  const currentProviderOption = useMemo(
+    () => getProviderOption(provider),
+    [provider],
   )
 
   const updateMessage = (
@@ -115,6 +122,7 @@ function App() {
         signal: controller.signal,
         payload: {
           message: nextInput,
+          provider,
           model,
           systemPrompt,
           messages: history,
@@ -195,7 +203,7 @@ function App() {
               <div className="space-y-2">
                 <CardTitle>Agent Playground</CardTitle>
                 <CardDescription>
-                  学习 skills、MCP、OpenAI agent 与前端流式渲染的完整最小实现。
+                  学习 skills、MCP、LangChain agent 与前端流式渲染的完整最小实现。
                 </CardDescription>
               </div>
             </div>
@@ -218,11 +226,31 @@ function App() {
               </div>
 
               <div className="space-y-2">
+                <label className="text-sm font-medium">Provider</label>
+                <select
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={provider}
+                  onChange={(event) => setProvider(event.target.value as typeof provider)}
+                >
+                  {MODEL_PROVIDER_OPTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                {currentProviderOption ? (
+                  <p className="text-xs text-muted-foreground">
+                    需要环境变量：{currentProviderOption.apiKeyEnv}。{currentProviderOption.note}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
                 <label className="text-sm font-medium">Model</label>
                 <Input
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
-                  placeholder="gpt-4.1-mini"
+                  placeholder={currentProviderOption?.placeholderModel ?? '请输入模型名称'}
                 />
               </div>
 
@@ -284,10 +312,11 @@ function App() {
               <div>
                 <CardTitle>对话</CardTitle>
                 <CardDescription>
-                  前端发 POST，后端用 OpenAI Agents SDK 流式返回，页面用 Streamdown 渲染不完整 Markdown。
+                  前端发 POST，后端用 LangChain Agent 流式返回，页面用 Streamdown 渲染不完整 Markdown。
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">Provider: {provider}</Badge>
                 <Badge variant="outline">Model: {model}</Badge>
                 <Badge variant="outline">Skills: {enabledSkillCount}</Badge>
                 <Badge variant="outline">MCP: {enabledMcpCount}</Badge>
@@ -296,6 +325,7 @@ function App() {
 
             {runtimeMeta ? (
               <div className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+                <div>本轮 Provider：{runtimeMeta.provider}</div>
                 <div>本轮模型：{runtimeMeta.model}</div>
                 <div>活跃 Skills：{runtimeMeta.activeSkills.join('、') || '无'}</div>
                 <div>活跃 MCP：{runtimeMeta.activeMcpServers.join('、') || '无'}</div>
