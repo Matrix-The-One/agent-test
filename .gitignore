@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+.DS_Store
+apps/*/node_modules
+apps/*/dist
+apps/*/.env
+apps/*/.env.local
+apps/*/.turbo
+apps/web/.vite

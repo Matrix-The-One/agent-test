@@ -1,0 +1,62 @@
+export type ChatRole = 'user' | 'assistant'
+
+export type McpTransport = 'streamable-http' | 'stdio'
+
+export interface KeyValuePair {
+  key: string
+  value: string
+}
+
+export interface SkillDefinition {
+  id: string
+  name: string
+  description: string
+  instructions: string
+  enabled: boolean
+}
+
+export interface McpDefinition {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  transport: McpTransport
+  url: string
+  headers: KeyValuePair[]
+  command: string
+  args: string[]
+  cwd: string
+  env: KeyValuePair[]
+}
+
+export interface ChatMessage {
+  id: string
+  role: ChatRole
+  content: string
+  createdAt: number
+  toolEvents: string[]
+  status: 'streaming' | 'done' | 'error'
+}
+
+export interface ChatRequestPayload {
+  message: string
+  model: string
+  systemPrompt: string
+  messages: Array<Pick<ChatMessage, 'role' | 'content'>>
+  skills: SkillDefinition[]
+  mcpServers: McpDefinition[]
+}
+
+export interface ChatRuntimeMeta {
+  model: string
+  activeSkills: string[]
+  activeMcpServers: string[]
+  failedMcpServers: Array<{ name: string; error: string }>
+  warnings: string[]
+}
+
+export interface ToolEventPayload {
+  phase: 'called' | 'output'
+  name?: string
+  output?: string
+}
