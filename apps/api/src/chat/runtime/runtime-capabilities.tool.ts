@@ -1,8 +1,7 @@
-import { tool } from '@langchain/core/tools';
+﻿import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { McpServerDto, SkillDto } from '../dto/chat-request.dto';
 
-// 这个 Tool 专门暴露“当前回合启用了哪些能力”，方便学习 Agent 如何读取运行时上下文。
 export function createRuntimeCapabilitiesTool(
   skills: SkillDto[],
   mcpServers: McpServerDto[],
@@ -12,6 +11,35 @@ export function createRuntimeCapabilitiesTool(
       skills: skills.map((skill) => ({
         name: skill.name,
         description: skill.description ?? '',
+        scripts:
+          skill.scripts
+            ?.filter((script) => script.enabled)
+            .map((script) => ({
+              path: `scripts/${script.path}`,
+              language: script.language,
+              description: script.description ?? '',
+            })) ?? [],
+        references:
+          skill.references
+            ?.filter((file) => file.enabled)
+            .map((file) => ({
+              path: `references/${file.path}`,
+              description: file.description ?? '',
+            })) ?? [],
+        assets:
+          skill.assets
+            ?.filter((file) => file.enabled)
+            .map((file) => ({
+              path: `assets/${file.path}`,
+              description: file.description ?? '',
+            })) ?? [],
+        agents:
+          skill.agents
+            ?.filter((file) => file.enabled)
+            .map((file) => ({
+              path: `agents/${file.path}`,
+              description: file.description ?? '',
+            })) ?? [],
       })),
       mcpServers: mcpServers.map((server) => ({
         name: server.name,
@@ -22,7 +50,7 @@ export function createRuntimeCapabilitiesTool(
     {
       name: 'list_runtime_capabilities',
       description:
-        'Return the currently enabled skills and MCP servers for this conversation.',
+        'Return the currently enabled skills, their exposed package files, and MCP servers for this conversation.',
       schema: z.object({}),
     },
   );

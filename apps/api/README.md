@@ -122,3 +122,61 @@ KIMI_BASE_URL=https://api.moonshot.cn/v1
 - 新增教学型 Tool：优先改 `src/chat/runtime/runtime-capabilities.tool.ts` 或新增同目录文件
 - 新增 Skill 拼装规则：优先改 `src/chat/runtime/skill-instructions.ts`
 - 新增 MCP 连接策略：优先改 `src/chat/runtime/mcp-runtime.factory.ts`
+
+## Skill Package Runtime
+
+`Skill` 现在支持更接近真实 skill 目录的结构：
+
+```json
+{
+  "id": "skill-1",
+  "name": "frontend-reviewer",
+  "description": "Review packaged frontend skills",
+  "instructions": "Prefer packaged scripts and references when they help.",
+  "enabled": true,
+  "scripts": [
+    {
+      "id": "script-1",
+      "path": "summarize.ts",
+      "description": "Summarize stdin as markdown",
+      "content": "const chunks: string[] = []",
+      "enabled": true,
+      "language": "typescript"
+    }
+  ],
+  "references": [
+    {
+      "id": "ref-1",
+      "path": "guide.md",
+      "description": "Review checklist",
+      "content": "# Guide",
+      "enabled": true
+    }
+  ],
+  "assets": [],
+  "agents": [
+    {
+      "id": "agent-1",
+      "path": "openai.yaml",
+      "description": "UI metadata",
+      "content": "display_name: Frontend Reviewer",
+      "enabled": true
+    }
+  ]
+}
+```
+
+### Runtime rules
+
+- 后端会为每个启用的 skill 创建一个临时目录，并写入 `SKILL.md`、`scripts/`、`references/`、`assets/`、`agents/`。
+- 启用的 `scripts/` 文件会注册成 LangChain 动态 Tool；目前支持 `javascript`、`typescript`、`python`。
+- `typescript` 脚本会在运行前转译为可执行 JS，再由 Node.js 执行。
+- `references/`、`assets/`、`agents/` 中启用的文件可通过 `read_skill_package_file` Tool 按需读取。
+- 所有 package 文件都会写入临时目录，因此脚本可以通过相对路径读取同 skill 下的 references/assets/agents，即便这些文件未暴露给 Agent。
+- 脚本会在后端宿主机上执行；生产化前应补充隔离、超时、鉴权与审计策略。
+
+## 本轮已验证
+
+- `pnpm --filter api test -- --runInBand skill-runtime.factory.spec.ts`
+- `pnpm --filter api build`
+- `pnpm --filter web build`

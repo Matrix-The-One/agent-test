@@ -161,9 +161,26 @@ pnpm build
 
 - `stdio` MCP 会在后端本机执行命令，使用前请确认命令来源可信。
 - 当前是学习型实现，优先强调清晰结构与注释，不追求生产级鉴权与多租户隔离。
-- `apps/web` 当前仍有一处与本次改动无关的 `zod / resolver` 版本问题，会影响整包 `build`；本轮已确认后端构建通过、后端测试通过，以及前端变更文件的 `eslint` 通过。
+- 当前版本已移除 `zod / resolver` 对前端构建的阻塞；本轮已确认前后端构建通过，且后端技能运行测试通过。
 
 ## 相关文档
 
 - 技术选型调研见 `docs/research.md`
 - 后端执行说明见 `apps/api/README.md`
+
+## Skill Package 升级说明
+
+现在的 `Skill` 不再只是“名称 + 描述 + 指令正文”，而是会在后端被组装成一个临时 skill package：
+
+- `scripts/`：支持 `js`、`ts`、`py` 三类脚本；启用后会注册成动态 Tool。
+- `references/`：补充文档、规则、领域知识，可通过 `read_skill_package_file` 按需读取。
+- `assets/`：模板、样板代码、输出骨架；脚本运行时也可按相对路径读取。
+- `agents/`：常见用法是放 `agents/openai.yaml` 一类 UI 元数据文件。
+
+### 脚本运行约定
+
+- Agent 调用脚本 Tool 时，会把一个 `input` 字符串写入脚本 `stdin`。
+- 脚本的 `stdout` 会作为 Tool 输出返回给 Agent。
+- 脚本运行目录包含当前 skill 的 `scripts/`、`references/`、`assets/`、`agents/`。
+- 关闭“暴露”后，文件仍会保留在 skill package 中，便于其他脚本 import 或读取，但不会直接暴露给 Agent。
+- 由于脚本会在后端宿主机执行，请只启用可信代码。

@@ -11,6 +11,12 @@ import {
 } from 'class-validator';
 import { SUPPORTED_MODEL_PROVIDERS } from '../types/model-provider';
 
+export const SUPPORTED_SKILL_SCRIPT_LANGUAGES = [
+  'javascript',
+  'typescript',
+  'python',
+] as const;
+
 export class ChatMessageDto {
   @IsIn(['user', 'assistant'])
   role!: 'user' | 'assistant';
@@ -39,6 +45,52 @@ export class SkillDto {
 
   @IsBoolean()
   enabled!: boolean;
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => SkillScriptDto)
+  scripts?: SkillScriptDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => SkillPackageFileDto)
+  references?: SkillPackageFileDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => SkillPackageFileDto)
+  assets?: SkillPackageFileDto[];
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => SkillPackageFileDto)
+  agents?: SkillPackageFileDto[];
+}
+
+export class SkillPackageFileDto {
+  @IsString()
+  @IsNotEmpty()
+  id!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  path!: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  content?: string;
+
+  @IsBoolean()
+  enabled!: boolean;
+}
+
+export class SkillScriptDto extends SkillPackageFileDto {
+  @IsIn(SUPPORTED_SKILL_SCRIPT_LANGUAGES)
+  language!: (typeof SUPPORTED_SKILL_SCRIPT_LANGUAGES)[number];
 }
 
 export class KeyValuePairDto {

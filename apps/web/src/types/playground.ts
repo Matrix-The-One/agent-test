@@ -4,9 +4,23 @@ export type ModelProvider = 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi'
 
 export type McpTransport = 'streamable-http' | 'stdio'
 
+export type SkillScriptLanguage = 'javascript' | 'typescript' | 'python'
+
 export interface KeyValuePair {
   key: string
   value: string
+}
+
+export interface SkillPackageFileDefinition {
+  id: string
+  path: string
+  description: string
+  content: string
+  enabled: boolean
+}
+
+export interface SkillScriptDefinition extends SkillPackageFileDefinition {
+  language: SkillScriptLanguage
 }
 
 export interface SkillDefinition {
@@ -15,6 +29,10 @@ export interface SkillDefinition {
   description: string
   instructions: string
   enabled: boolean
+  scripts: SkillScriptDefinition[]
+  references: SkillPackageFileDefinition[]
+  assets: SkillPackageFileDefinition[]
+  agents: SkillPackageFileDefinition[]
 }
 
 export interface McpDefinition {

@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { PencilLine, Plus, Trash2 } from 'lucide-react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch, type UseFormSetError } from 'react-hook-form'
 import { z } from 'zod'
 
 import { Badge } from '@/components/ui/badge'
@@ -94,11 +93,13 @@ export function McpManager({
   const [editingServer, setEditingServer] = useState<McpDefinition | null>(null)
 
   const form = useForm<McpFormValues>({
-    resolver: zodResolver(mcpSchema),
     defaultValues,
   })
 
-  const transport = form.watch('transport')
+  const transport = useWatch({
+    control: form.control,
+    name: 'transport',
+  })
 
   const openForCreate = () => {
     setEditingServer(null)
@@ -123,18 +124,26 @@ export function McpManager({
   }
 
   const handleSubmit = form.handleSubmit((values) => {
+    const parsedValues = mcpSchema.safeParse(values)
+    if (!parsedValues.success) {
+      applyMcpFormIssues(parsedValues.error.issues, form.setError)
+      return
+    }
+
+    form.clearErrors()
+
     const nextServer: McpDefinition = {
       id: editingServer?.id ?? crypto.randomUUID(),
       enabled: editingServer?.enabled ?? true,
-      name: values.name,
-      description: values.description,
-      transport: values.transport,
-      url: values.url.trim(),
-      command: values.command.trim(),
-      args: parseLineList(values.argsText),
-      cwd: values.cwd.trim(),
-      headers: parseKeyValueText(values.headersText),
-      env: parseKeyValueText(values.envText),
+      name: parsedValues.data.name,
+      description: parsedValues.data.description,
+      transport: parsedValues.data.transport,
+      url: parsedValues.data.url.trim(),
+      command: parsedValues.data.command.trim(),
+      args: parseLineList(parsedValues.data.argsText),
+      cwd: parsedValues.data.cwd.trim(),
+      headers: parseKeyValueText(parsedValues.data.headersText),
+      env: parseKeyValueText(parsedValues.data.envText),
     }
 
     if (editingServer) {
@@ -336,4 +345,19 @@ export function McpManager({
       </Dialog>
     </div>
   )
+}
+
+function applyMcpFormIssues(
+  issues: z.ZodIssue[],
+  setError: UseFormSetError<McpFormValues>,
+) {
+  issues.forEach((issue) => {
+    const [field] = issue.path
+    if (typeof field === 'string') {
+      setError(field as keyof McpFormValues, {
+        type: 'manual',
+        message: issue.message,
+      })
+    }
+  })
 }

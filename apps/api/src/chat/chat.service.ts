@@ -13,6 +13,7 @@ import {
 } from './runtime/langchain-message.utils';
 import { createMcpRuntime } from './runtime/mcp-runtime.factory';
 import { createRuntimeCapabilitiesTool } from './runtime/runtime-capabilities.tool';
+import { createSkillRuntime } from './runtime/skill-runtime.factory';
 
 type SseEventName = 'meta' | 'token' | 'tool' | 'done' | 'error';
 
@@ -46,6 +47,9 @@ export class ChatService {
     );
 
     let mcpRuntime: Awaited<ReturnType<typeof createMcpRuntime>> | undefined;
+    let skillRuntime:
+      | Awaited<ReturnType<typeof createSkillRuntime>>
+      | undefined;
 
     try {
       // 步骤 2：根据 provider 选择正确的 LangChain ChatModel。
@@ -56,6 +60,7 @@ export class ChatService {
 
       // 步骤 3：把启用的 MCP 配置转换成 LangChain tools。
       mcpRuntime = await createMcpRuntime(requestedMcpServers);
+      skillRuntime = await createSkillRuntime(requestedSkills);
 
       // 步骤 4：把本轮实际启用的 provider、模型、skills、MCP 状态告诉前端。
       this.sendEvent(response, 'meta', {
@@ -64,7 +69,7 @@ export class ChatService {
         activeSkills: requestedSkills.map((skill) => skill.name),
         activeMcpServers: mcpRuntime.activeServers.map((server) => server.name),
         failedMcpServers: mcpRuntime.failedServers,
-        warnings: mcpRuntime.warnings,
+        warnings: [...skillRuntime.warnings, ...mcpRuntime.warnings],
       });
 
       // 步骤 5：创建 LangChain Agent。
@@ -80,6 +85,7 @@ export class ChatService {
             requestedSkills,
             mcpRuntime.activeServers,
           ),
+          ...skillRuntime.tools,
           ...mcpRuntime.tools,
         ],
       });
@@ -126,6 +132,7 @@ export class ChatService {
     } finally {
       // 无论成功还是失败，都要释放 MCP 资源并正确结束 SSE 响应。
       await mcpRuntime?.close();
+      await skillRuntime?.close();
 
       if (!response.writableEnded) {
         response.end();

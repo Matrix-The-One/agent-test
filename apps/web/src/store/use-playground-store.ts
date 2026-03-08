@@ -5,6 +5,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_PROVIDER,
 } from '@/lib/model-providers'
+import { normalizeSkillDefinition } from '@/lib/skill-package'
 import type { McpDefinition, SkillDefinition } from '@/types/playground'
 
 type PlaygroundStore = {
@@ -35,6 +36,10 @@ const demoSkill: SkillDefinition = {
   instructions:
     '当用户提问与 agent 架构、技能系统、MCP 工具有关时，请先用 2~4 句话说明你准备如何回答，再给出正式内容。',
   enabled: true,
+  scripts: [],
+  references: [],
+  assets: [],
+  agents: [],
 }
 
 export const usePlaygroundStore = create<PlaygroundStore>()(
@@ -44,7 +49,7 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
       provider: DEFAULT_PROVIDER,
       model: DEFAULT_MODEL_BY_PROVIDER[DEFAULT_PROVIDER],
       systemPrompt: '请把回答当成一次 agent 开发学习辅导。',
-      skills: [demoSkill],
+      skills: [normalizeSkillDefinition(demoSkill)],
       mcpServers: [],
       setApiBaseUrl: (value) => set({ apiBaseUrl: value }),
       setProvider: (value) =>
@@ -54,10 +59,15 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
         })),
       setModel: (value) => set({ model: value }),
       setSystemPrompt: (value) => set({ systemPrompt: value }),
-      addSkill: (skill) => set((state) => ({ skills: [skill, ...state.skills] })),
+      addSkill: (skill) =>
+        set((state) => ({
+          skills: [normalizeSkillDefinition(skill), ...state.skills],
+        })),
       updateSkill: (skill) =>
         set((state) => ({
-          skills: state.skills.map((item) => (item.id === skill.id ? skill : item)),
+          skills: state.skills.map((item) =>
+            item.id === skill.id ? normalizeSkillDefinition(skill) : item,
+          ),
         })),
       removeSkill: (skillId) =>
         set((state) => ({
@@ -92,7 +102,18 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
     }),
     {
       name: 'agent-playground-storage',
+      version: 2,
       storage: createJSONStorage(() => localStorage),
+      migrate: (persistedState) => {
+        const state = (persistedState as Partial<PlaygroundStore> | undefined) ?? {}
+
+        return {
+          ...state,
+          skills: Array.isArray(state.skills)
+            ? state.skills.map((skill) => normalizeSkillDefinition(skill))
+            : [normalizeSkillDefinition(demoSkill)],
+        }
+      },
       partialize: (state) => ({
         apiBaseUrl: state.apiBaseUrl,
         provider: state.provider,

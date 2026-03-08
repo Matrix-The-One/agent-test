@@ -1,20 +1,61 @@
-import { SkillDto } from '../dto/chat-request.dto';
+﻿import { SkillDto } from '../dto/chat-request.dto';
 
-// Skill 在这个项目里本质上是“额外的系统说明”，因此单独抽到一个文件拼装，
-// 便于你理解：Skill 不是模型 SDK 的内建概念，而是你在应用层定义出来的能力片段。
 export function buildEnabledSkillSection(skills: SkillDto[]): string {
   if (skills.length === 0) {
     return 'No skills are enabled for the current request.';
   }
 
   return skills
-    .map((skill) =>
-      [
+    .map((skill) => {
+      const scriptLines = formatFileLines(
+        'scripts',
+        skill.scripts?.filter((script) => script.enabled) ?? [],
+        (script) =>
+          `- scripts/${script.path} (${script.language})${script.description ? `: ${script.description}` : ''}`,
+      );
+      const referenceLines = formatFileLines(
+        'references',
+        skill.references?.filter((file) => file.enabled) ?? [],
+      );
+      const assetLines = formatFileLines(
+        'assets',
+        skill.assets?.filter((file) => file.enabled) ?? [],
+      );
+      const agentLines = formatFileLines(
+        'agents',
+        skill.agents?.filter((file) => file.enabled) ?? [],
+      );
+
+      return [
         `## Skill: ${skill.name}`,
         `- Description: ${skill.description ?? 'Not provided'}`,
         '- Instructions:',
         skill.instructions ?? 'Not provided',
-      ].join('\n'),
-    )
+        '- Package structure:',
+        ...scriptLines,
+        ...referenceLines,
+        ...assetLines,
+        ...agentLines,
+        '- Runtime guidance:',
+        '  - Exposed scripts are available as dynamic tools.',
+        '  - Use `read_skill_package_file` when you need the exact content of references/, assets/, or agents/ files.',
+      ].join('\n');
+    })
     .join('\n\n');
+}
+
+function formatFileLines<T extends { path: string; description?: string }>(
+  directory: 'scripts' | 'references' | 'assets' | 'agents',
+  files: T[],
+  formatter?: (file: T) => string,
+): string[] {
+  if (files.length === 0) {
+    return [`  - ${directory}/: none exposed`];
+  }
+
+  return files.map((file) =>
+    formatter
+      ? `  ${formatter(file)}`
+      : `  - ${directory}/${file.path}${file.description ? `: ${file.description}` : ''}`,
+  );
 }
