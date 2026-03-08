@@ -9,6 +9,7 @@ import { buildAgentSystemPrompt } from './runtime/agent-system-prompt';
 import {
   buildAgentInputMessages,
   readTextDeltaFromStreamEvent,
+  readTextOutputFromAgentResult,
   readTextOutputFromStreamEvent,
 } from './runtime/langchain-message.utils';
 import { createMcpRuntime } from './runtime/mcp-runtime.factory';
@@ -16,11 +17,53 @@ import { createRuntimeCapabilitiesTool } from './runtime/runtime-capabilities.to
 import { createSkillRuntime } from './runtime/skill-runtime.factory';
 
 type SseEventName = 'meta' | 'token' | 'tool' | 'done' | 'error';
+type ChatRuntimeMeta = {
+  provider: string;
+  model: string;
+  activeSkills: string[];
+  activeMcpServers: string[];
+  failedMcpServers: Array<{ name: string; error: string }>;
+  warnings: string[];
+};
+type ChatResponsePayload = {
+  meta: ChatRuntimeMeta;
+  content: string;
+};
+type ChatExecutionResources = {
+  mcpRuntime?: Awaited<ReturnType<typeof createMcpRuntime>>;
+  skillRuntime?: Awaited<ReturnType<typeof createSkillRuntime>>;
+};
 
 @Injectable()
-// ChatService 负责把一次聊天请求编排成“准备上下文 -> 运行 LangChain Agent -> 流式返回结果”的完整链路。
+// ChatService 负责把一次聊天请求编排成“准备上下文 -> 运行 LangChain Agent -> 返回结果”的完整链路。
 export class ChatService {
   constructor(private readonly configService: ConfigService) {}
+
+  async chat(
+    payload: ChatRequestDto,
+    signal: AbortSignal,
+  ): Promise<ChatResponsePayload> {
+    let resources: ChatExecutionResources = {};
+
+    try {
+      const execution = await this.prepareAgentRun(payload);
+      resources = execution;
+
+      const result = await execution.agent.invoke(
+        {
+          messages: buildAgentInputMessages(payload),
+        },
+        { signal },
+      );
+
+      return {
+        meta: execution.meta,
+        content: readTextOutputFromAgentResult(result),
+      };
+    } finally {
+      await this.closeExecutionResources(resources);
+    }
+  }
 
   /**
    * 执行流程：
@@ -38,60 +81,17 @@ export class ChatService {
   ): Promise<void> {
     // 步骤 1：先打开 SSE 响应头，后续才能持续向前端推送事件。
     this.openSse(response);
-
-    const requestedSkills = (payload.skills ?? []).filter(
-      (skill) => skill.enabled,
-    );
-    const requestedMcpServers = (payload.mcpServers ?? []).filter(
-      (server) => server.enabled,
-    );
-
-    let mcpRuntime: Awaited<ReturnType<typeof createMcpRuntime>> | undefined;
-    let skillRuntime:
-      | Awaited<ReturnType<typeof createSkillRuntime>>
-      | undefined;
+    let resources: ChatExecutionResources = {};
 
     try {
-      // 步骤 2：根据 provider 选择正确的 LangChain ChatModel。
-      const resolvedModel = createLangChainChatModel(this.configService, {
-        provider: payload.provider,
-        model: payload.model,
-      });
+      const execution = await this.prepareAgentRun(payload);
+      resources = execution;
 
-      // 步骤 3：把启用的 MCP 配置转换成 LangChain tools。
-      mcpRuntime = await createMcpRuntime(requestedMcpServers);
-      skillRuntime = await createSkillRuntime(requestedSkills);
+      // 步骤 2：把本轮实际启用的 provider、模型、skills、MCP 状态告诉前端。
+      this.sendEvent(response, 'meta', execution.meta);
 
-      // 步骤 4：把本轮实际启用的 provider、模型、skills、MCP 状态告诉前端。
-      this.sendEvent(response, 'meta', {
-        provider: resolvedModel.provider,
-        model: resolvedModel.model,
-        activeSkills: requestedSkills.map((skill) => skill.name),
-        activeMcpServers: mcpRuntime.activeServers.map((server) => server.name),
-        failedMcpServers: mcpRuntime.failedServers,
-        warnings: [...skillRuntime.warnings, ...mcpRuntime.warnings],
-      });
-
-      // 步骤 5：创建 LangChain Agent。
-      const agent = createAgent({
-        model: resolvedModel.client,
-        systemPrompt: buildAgentSystemPrompt(
-          payload.systemPrompt,
-          requestedSkills,
-          mcpRuntime.activeServers,
-        ),
-        tools: [
-          createRuntimeCapabilitiesTool(
-            requestedSkills,
-            mcpRuntime.activeServers,
-          ),
-          ...skillRuntime.tools,
-          ...mcpRuntime.tools,
-        ],
-      });
-
-      // 步骤 6：流式运行 Agent，并把 LangChain 事件翻译成前端的 SSE 协议。
-      const result = agent.streamEvents(
+      // 步骤 3：流式运行 Agent，并把 LangChain 事件翻译成前端的 SSE 协议。
+      const result = execution.agent.streamEvents(
         {
           messages: buildAgentInputMessages(payload),
         },
@@ -115,7 +115,7 @@ export class ChatService {
         finalOutput = nextState.finalOutput ?? finalOutput;
       }
 
-      // 步骤 7：事件流结束后，把最终答案作为 done 事件发回前端。
+      // 步骤 4：事件流结束后，把最终答案作为 done 事件发回前端。
       this.sendEvent(response, 'done', {
         content: accumulatedText || finalOutput,
       });
@@ -131,13 +131,69 @@ export class ChatService {
       }
     } finally {
       // 无论成功还是失败，都要释放 MCP 资源并正确结束 SSE 响应。
-      await mcpRuntime?.close();
-      await skillRuntime?.close();
+      await this.closeExecutionResources(resources);
 
       if (!response.writableEnded) {
         response.end();
       }
     }
+  }
+
+  private async prepareAgentRun(payload: ChatRequestDto) {
+    const requestedSkills = (payload.skills ?? []).filter(
+      (skill) => skill.enabled,
+    );
+    const requestedMcpServers = (payload.mcpServers ?? []).filter(
+      (server) => server.enabled,
+    );
+
+    const resolvedModel = createLangChainChatModel(this.configService, {
+      provider: payload.provider,
+      model: payload.model,
+    });
+
+    const mcpRuntime = await createMcpRuntime(requestedMcpServers);
+    const skillRuntime = await createSkillRuntime(requestedSkills);
+
+    const meta: ChatRuntimeMeta = {
+      provider: resolvedModel.provider,
+      model: resolvedModel.model,
+      activeSkills: requestedSkills.map((skill) => skill.name),
+      activeMcpServers: mcpRuntime.activeServers.map((server) => server.name),
+      failedMcpServers: mcpRuntime.failedServers,
+      warnings: [...skillRuntime.warnings, ...mcpRuntime.warnings],
+    };
+
+    const agent = createAgent({
+      model: resolvedModel.client,
+      systemPrompt: buildAgentSystemPrompt(
+        payload.systemPrompt,
+        requestedSkills,
+        mcpRuntime.activeServers,
+      ),
+      tools: [
+        createRuntimeCapabilitiesTool(
+          requestedSkills,
+          mcpRuntime.activeServers,
+        ),
+        ...skillRuntime.tools,
+        ...mcpRuntime.tools,
+      ],
+    });
+
+    return {
+      agent,
+      meta,
+      mcpRuntime,
+      skillRuntime,
+    };
+  }
+
+  private async closeExecutionResources(
+    resources: ChatExecutionResources,
+  ): Promise<void> {
+    await resources.mcpRuntime?.close();
+    await resources.skillRuntime?.close();
   }
 
   // 把 LangChain 的事件流映射成前端消费的 SSE 协议。

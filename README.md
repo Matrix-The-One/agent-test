@@ -52,7 +52,7 @@ apps/api/src/chat/
 这个仓库刻意采用“容易学习、容易改造”的最小架构：
 
 1. 前端不直接连接模型提供商，而是统一走后端，便于学习 `agent runtime` 的组织方式。
-2. `Skill` 使用“名称 + 描述 + 指令正文”的常见结构，并在后端拼接到系统提示词。
+2. `Skill` 使用“名称 + 描述 + 指令正文 + 可选 JSON Schema”的常见结构，并在后端拼接到系统提示词。
 3. `MCP` 优先支持两类接入：
    - `streamable-http`：远端 MCP server
    - `stdio`：本地命令式 MCP server
@@ -172,15 +172,17 @@ pnpm build
 
 现在的 `Skill` 不再只是“名称 + 描述 + 指令正文”，而是会在后端被组装成一个临时 skill package：
 
-- `scripts/`：支持 `js`、`ts`、`py` 三类脚本；启用后会注册成动态 Tool。
+- `scripts/`：支持 `js`、`ts`、`py` 三类脚本；启用后会注册成动态 Tool，也可选配 `inputSchema / outputSchema` 做结构化 I/O。
 - `references/`：补充文档、规则、领域知识，可通过 `read_skill_package_file` 按需读取。
 - `assets/`：模板、样板代码、输出骨架；脚本运行时也可按相对路径读取。
 - `agents/`：常见用法是放 `agents/openai.yaml` 一类 UI 元数据文件。
 
 ### 脚本运行约定
 
-- Agent 调用脚本 Tool 时，会把一个 `input` 字符串写入脚本 `stdin`。
-- 脚本的 `stdout` 会作为 Tool 输出返回给 Agent。
+- 未配置 `inputSchema` 时，Agent 调用脚本 Tool 会把一个 `input` 字符串写入脚本 `stdin`。
+- 配置 `inputSchema` 后，Tool 会按 JSON Schema 暴露结构化参数，运行时会把参数 JSON 写入 `stdin`。
+- 未配置 `outputSchema` 时，脚本的 `stdout` 会作为 Tool 输出文本返回给 Agent。
+- 配置 `outputSchema` 后，脚本必须向 `stdout` 输出合法 JSON；运行时会先校验，再把结果返回给 Agent。
 - 脚本运行目录包含当前 skill 的 `scripts/`、`references/`、`assets/`、`agents/`。
 - 关闭“暴露”后，文件仍会保留在 skill package 中，便于其他脚本 import 或读取，但不会直接暴露给 Agent。
 - 由于脚本会在后端宿主机执行，请只启用可信代码。

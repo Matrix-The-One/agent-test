@@ -21,6 +21,8 @@ export interface SkillPackageFileDefinition {
 
 export interface SkillScriptDefinition extends SkillPackageFileDefinition {
   language: SkillScriptLanguage
+  inputSchema: string
+  outputSchema: string
 }
 
 export interface SkillDefinition {
@@ -60,12 +62,18 @@ export interface ChatMessage {
 
 export interface ChatRequestPayload {
   message: string
+  stream: boolean
   provider: ModelProvider
   model: string
   systemPrompt: string
   messages: Array<Pick<ChatMessage, 'role' | 'content'>>
   skills: SkillDefinition[]
   mcpServers: McpDefinition[]
+}
+
+export interface ChatResponsePayload {
+  meta: ChatRuntimeMeta
+  content: string
 }
 
 export interface ChatRuntimeMeta {

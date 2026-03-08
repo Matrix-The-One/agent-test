@@ -51,6 +51,47 @@ function buildSkill(): SkillDto {
         language: 'python',
       },
       {
+        id: 'script-structured',
+        path: 'sum.js',
+        description: 'Add numbers from structured JSON input.',
+        content: [
+          'const chunks = []',
+          "process.stdin.setEncoding('utf8')",
+          "process.stdin.on('data', (chunk) => chunks.push(chunk))",
+          "process.stdin.on('end', () => {",
+          "  const { a, b } = JSON.parse(chunks.join('') || '{}')",
+          '  process.stdout.write(JSON.stringify({ sum: a + b }))',
+          '})',
+        ].join('\n'),
+        enabled: true,
+        language: 'javascript',
+        inputSchema: JSON.stringify(
+          {
+            type: 'object',
+            properties: {
+              a: { type: 'number' },
+              b: { type: 'number' },
+            },
+            required: ['a', 'b'],
+            additionalProperties: false,
+          },
+          null,
+          2,
+        ),
+        outputSchema: JSON.stringify(
+          {
+            type: 'object',
+            properties: {
+              sum: { type: 'number' },
+            },
+            required: ['sum'],
+            additionalProperties: false,
+          },
+          null,
+          2,
+        ),
+      },
+      {
         id: 'script-helper',
         path: 'helpers/keep.txt',
         description: 'Helper file kept in package only.',
@@ -89,6 +130,40 @@ function buildSkill(): SkillDto {
   };
 }
 
+function buildBrokenStructuredOutputSkill(): SkillDto {
+  return {
+    id: 'skill-broken',
+    name: 'Broken Formatter',
+    description: 'Broken structured output.',
+    instructions: 'Return malformed JSON.',
+    enabled: true,
+    scripts: [
+      {
+        id: 'script-broken',
+        path: 'broken.js',
+        description: 'Return invalid JSON.',
+        content: "process.stdout.write('not json')",
+        enabled: true,
+        language: 'javascript',
+        inputSchema: JSON.stringify({
+          type: 'object',
+          properties: {},
+        }),
+        outputSchema: JSON.stringify({
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        }),
+      },
+    ],
+    references: [],
+    assets: [],
+    agents: [],
+  };
+}
+
 describe('skill runtime', () => {
   it('builds script tools and reads exposed package files', async () => {
     const runtime = await createSkillRuntime([buildSkill()]);
@@ -100,12 +175,16 @@ describe('skill runtime', () => {
       const tsTool = runtime.tools.find(
         (item) => item.name === 'skill_formatter_upper',
       );
+      const structuredTool = runtime.tools.find(
+        (item) => item.name === 'skill_formatter_sum',
+      );
       const readTool = runtime.tools.find(
         (item) => item.name === 'read_skill_package_file',
       );
 
       expect(jsTool).toBeDefined();
       expect(tsTool).toBeDefined();
+      expect(structuredTool).toBeDefined();
       expect(readTool).toBeDefined();
 
       await expect(jsTool!.invoke({ input: 'hello js' })).resolves.toBe(
@@ -113,6 +192,12 @@ describe('skill runtime', () => {
       );
       await expect(tsTool!.invoke({ input: 'hello ts' })).resolves.toBe(
         'HELLO TS',
+      );
+      await expect(structuredTool!.invoke({ a: 2, b: 3 })).resolves.toBe(
+        '{\n  "sum": 5\n}',
+      );
+      await expect(structuredTool!.invoke({ a: 2 })).rejects.toThrow(
+        'Received tool input did not match expected schema',
       );
       await expect(
         readTool!.invoke({ skill: 'Formatter', path: 'references/guide.md' }),
@@ -145,13 +230,37 @@ describe('skill runtime', () => {
       await runtime.close();
     }
   });
+
+  it('rejects malformed structured stdout when outputSchema is enabled', async () => {
+    const runtime = await createSkillRuntime([
+      buildBrokenStructuredOutputSkill(),
+    ]);
+
+    try {
+      const brokenTool = runtime.tools.find(
+        (item) => item.name === 'skill_broken_formatter_broken',
+      );
+
+      expect(brokenTool).toBeDefined();
+      await expect(brokenTool!.invoke({})).rejects.toThrow(
+        'must emit valid JSON because outputSchema is enabled',
+      );
+    } finally {
+      await runtime.close();
+    }
+  });
 });
 
 describe('buildEnabledSkillSection', () => {
   it('includes exposed package directories in the prompt section', () => {
     const result = buildEnabledSkillSection([buildSkill()]);
 
-    expect(result).toContain('scripts/echo.js (javascript)');
+    expect(result).toContain(
+      'scripts/echo.js (javascript; text input, text output)',
+    );
+    expect(result).toContain(
+      'scripts/sum.js (javascript; structured input, structured output)',
+    );
     expect(result).toContain('references/guide.md');
     expect(result).toContain('assets/template.txt');
     expect(result).toContain('agents/openai.yaml');

@@ -18,6 +18,8 @@ export function createRuntimeCapabilitiesTool(
               path: `scripts/${script.path}`,
               language: script.language,
               description: script.description ?? '',
+              structuredInput: Boolean(script.inputSchema?.trim()),
+              structuredOutput: Boolean(script.outputSchema?.trim()),
             })) ?? [],
         references:
           skill.references

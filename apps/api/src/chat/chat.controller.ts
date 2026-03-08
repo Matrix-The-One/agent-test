@@ -7,25 +7,36 @@ import { ChatService } from './chat.service';
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
+  @Post()
+  async chat(@Body() payload: ChatRequestDto, @Req() request: Request) {
+    const abortController = this.createAbortController(request);
+
+    return this.chatService.chat(payload, abortController.signal);
+  }
+
   @Post('stream')
   async streamChat(
     @Body() payload: ChatRequestDto,
     @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
-    // 步骤 1：为当前流式请求创建独立的取消信号。
-    const abortController = new AbortController();
+    const abortController = this.createAbortController(request);
 
-    // 步骤 2：一旦客户端断开连接，立即中止下游 Agent / MCP 执行。
-    request.on('close', () => {
-      abortController.abort();
-    });
-
-    // 步骤 3：控制器只处理 HTTP 层，真正的聊天编排交给 service。
+    // 控制器只处理 HTTP 层，真正的聊天编排交给 service。
     await this.chatService.streamChat(
       payload,
       response,
       abortController.signal,
     );
+  }
+
+  private createAbortController(request: Request): AbortController {
+    const abortController = new AbortController();
+
+    request.on('close', () => {
+      abortController.abort();
+    });
+
+    return abortController;
   }
 }
