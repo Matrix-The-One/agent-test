@@ -24,6 +24,10 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  SKILL_INPUT_SCHEMA_PLACEHOLDER,
+  SKILL_OUTPUT_SCHEMA_PLACEHOLDER,
+} from '@/lib/skill-json-schema'
+import {
   countEnabledSkillFiles,
   createSkillFileDraft,
   createSkillScriptDraft,
@@ -512,9 +516,9 @@ function SkillScriptEditor({
         <div className="space-y-1 text-sm text-muted-foreground">
           <p className="font-medium text-foreground">脚本运行约定</p>
           <p>启用后的脚本会注册成动态 Tool，支持 `js`、`ts`、`py`。</p>
-          <p>
-            Agent 调用时会把一个 `input` 字符串写入脚本 stdin；stdout 会作为工具输出返回。
-          </p>
+          <p>未配置 inputSchema 时，Agent 会继续把 `input` 字符串写入 stdin。</p>
+          <p>配置 inputSchema 后，Agent 会按 JSON Schema 生成参数，脚本从 stdin 读取 JSON。</p>
+          <p>配置 outputSchema 后，脚本需要向 stdout 输出合法 JSON，运行时会先校验再返回。</p>
           <p>
             运行目录会包含当前 skill 的 `scripts/`、`references/`、`assets/`、`agents/`。
           </p>
@@ -550,6 +554,12 @@ function SkillScriptEditor({
               </div>
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">{script.language}</Badge>
+                {script.inputSchema.trim() ? (
+                  <Badge variant="secondary">结构化入参</Badge>
+                ) : null}
+                {script.outputSchema.trim() ? (
+                  <Badge variant="secondary">结构化出参</Badge>
+                ) : null}
                 <Badge variant={script.enabled ? 'default' : 'outline'}>
                   {script.enabled ? '暴露为 Tool' : '仅保留文件'}
                 </Badge>
@@ -606,6 +616,41 @@ function SkillScriptEditor({
                 }
                 placeholder="例如：把输入内容格式化成 JSON 摘要"
               />
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">inputSchema（可选）</label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={10}
+                  value={script.inputSchema}
+                  onChange={(event) =>
+                    onChange(script.id, { inputSchema: event.target.value })
+                  }
+                  placeholder={SKILL_INPUT_SCHEMA_PLACEHOLDER}
+                />
+                <p className="text-xs text-muted-foreground">
+                  填写 JSON Schema 后，脚本 Tool 会暴露结构化入参；留空则继续使用旧版
+                  `input: string`。
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium">outputSchema（可选）</label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={10}
+                  value={script.outputSchema}
+                  onChange={(event) =>
+                    onChange(script.id, { outputSchema: event.target.value })
+                  }
+                  placeholder={SKILL_OUTPUT_SCHEMA_PLACEHOLDER}
+                />
+                <p className="text-xs text-muted-foreground">
+                  填写后，运行时会把 stdout 当作 JSON 解析并校验；不符合 schema 会报错。
+                </p>
+              </div>
             </div>
 
             <div className="space-y-2">

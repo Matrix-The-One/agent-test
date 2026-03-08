@@ -11,6 +11,13 @@ import {
   SkillPackageFileDto,
   SkillScriptDto,
 } from '../dto/chat-request.dto';
+import {
+  JsonSchemaObject,
+  legacySkillScriptToolSchema,
+  LegacySkillScriptToolInput,
+  parseSkillScriptSchemas,
+  validateStructuredOutput,
+} from './skill-json-schema';
 
 type SkillResourceKind = 'reference' | 'asset' | 'agent';
 
@@ -33,6 +40,8 @@ type PreparedScript = {
   executablePath: string;
   language: SkillScriptDto['language'];
   baseToolName: string;
+  inputSchema?: JsonSchemaObject;
+  outputSchema?: JsonSchemaObject;
 };
 
 type SkillResource = {
@@ -53,16 +62,6 @@ export type SkillRuntime = {
 };
 
 const SCRIPT_TIMEOUT_MS = 15_000;
-
-const skillScriptToolSchema = z.object({
-  input: z
-    .string()
-    .describe(
-      'Plain text or JSON string that will be written to the script stdin.',
-    ),
-});
-
-type SkillScriptToolInput = z.infer<typeof skillScriptToolSchema>;
 
 const readSkillPackageFileToolSchema = z.object({
   path: z
@@ -195,6 +194,15 @@ async function writeScriptFiles(
       continue;
     }
 
+    const { inputSchema, outputSchema, errors } = parseSkillScriptSchemas({
+      ...script,
+      path: relativePath,
+    });
+    if (errors.length > 0) {
+      warnings.push(...errors);
+      continue;
+    }
+
     let executablePath = absolutePath;
     if (script.language === 'typescript') {
       executablePath = await writeCompiledTypescript(
@@ -215,6 +223,8 @@ async function writeScriptFiles(
       executablePath,
       language: script.language,
       baseToolName: buildScriptToolName(skill.name, relativePath),
+      inputSchema,
+      outputSchema,
     });
   }
 
@@ -280,10 +290,14 @@ async function writeGeneratedSkillMarkdown(
     scripts.length === 0
       ? '- None'
       : scripts
-          .map(
-            (script) =>
-              `- ${script.displayPath} (${script.language})${script.description ? `: ${script.description}` : ''}`,
-          )
+          .map((script) => {
+            const contract = [
+              script.inputSchema ? 'structured input' : 'text input',
+              script.outputSchema ? 'structured output' : 'text output',
+            ].join(', ');
+
+            return `- ${script.displayPath} (${script.language}; ${contract})${script.description ? `: ${script.description}` : ''}`;
+          })
           .join('\n'),
     '',
     '## Exposed Resources',
@@ -337,21 +351,91 @@ function createSkillScriptTool(
   toolName: string,
 ): DynamicStructuredTool {
   return tool(
-    async ({ input }: SkillScriptToolInput) => {
-      const output = await runPreparedScript(script, input);
-      return output.length > 0 ? output : 'Script completed without stdout.';
+    async (input: LegacySkillScriptToolInput | Record<string, unknown>) => {
+      const serializedInput = serializePreparedScriptInput(script, input);
+      const output = await runPreparedScript(script, serializedInput);
+      return formatPreparedScriptOutput(script, output);
     },
     {
       name: toolName,
       description: [
         `Run ${script.displayPath} from skill "${script.skillName}".`,
         script.description || 'No description provided.',
-        'Pass plain text or a JSON string in `input`; the value is written to stdin.',
+        describePreparedScriptContract(script),
         'The script runs inside a skill package that contains scripts/, references/, assets/, and agents/.',
       ].join(' '),
-      schema: skillScriptToolSchema,
+      schema: script.inputSchema ?? legacySkillScriptToolSchema,
+      responseFormat: script.outputSchema ? 'content_and_artifact' : 'content',
     },
   );
+}
+
+function serializePreparedScriptInput(
+  script: PreparedScript,
+  input: LegacySkillScriptToolInput | Record<string, unknown>,
+): string {
+  if (!script.inputSchema) {
+    const legacyInput =
+      typeof input === 'object' &&
+      input !== null &&
+      'input' in input &&
+      typeof input.input === 'string'
+        ? input.input
+        : '';
+
+    return legacyInput;
+  }
+
+  return JSON.stringify(input);
+}
+
+function formatPreparedScriptOutput(
+  script: PreparedScript,
+  output: string,
+): string | [string, unknown] {
+  if (!script.outputSchema) {
+    return output.length > 0 ? output : 'Script completed without stdout.';
+  }
+
+  if (!output.length) {
+    throw new Error(
+      `Skill script ${script.displayPath} must write JSON to stdout because outputSchema is enabled.`,
+    );
+  }
+
+  let parsedOutput: unknown;
+  try {
+    parsedOutput = JSON.parse(output);
+  } catch {
+    throw new Error(
+      `Skill script ${script.displayPath} must emit valid JSON because outputSchema is enabled.`,
+    );
+  }
+
+  validateStructuredOutput(
+    script.outputSchema,
+    parsedOutput,
+    script.displayPath,
+  );
+
+  const content = JSON.stringify(parsedOutput, null, 2);
+  return [content, parsedOutput];
+}
+
+function describePreparedScriptContract(script: PreparedScript): string {
+  if (script.inputSchema && script.outputSchema) {
+    return 'This tool expects JSON arguments that match its inputSchema, writes them to stdin, and validates stdout against outputSchema.';
+  }
+
+  if (script.inputSchema) {
+    return 'This tool expects JSON arguments that match its inputSchema and writes them to stdin as JSON.';
+  }
+
+  if (script.outputSchema) {
+    return 'Pass plain text or a JSON string in `input`; the value is written to stdin. Stdout must be valid JSON that matches outputSchema.';
+  }
+
+  return 'Pass plain text or a JSON string in `input`; the value is written to stdin.';
 }
 
 function createReadSkillPackageFileTool(
@@ -430,6 +514,8 @@ async function runPreparedScript(
         SKILL_ID: script.skillId,
         SKILL_NAME: script.skillName,
         SKILL_SCRIPT_PATH: script.displayPath,
+        SKILL_INPUT_SCHEMA_ENABLED: script.inputSchema ? '1' : '0',
+        SKILL_OUTPUT_SCHEMA_ENABLED: script.outputSchema ? '1' : '0',
       },
     });
 

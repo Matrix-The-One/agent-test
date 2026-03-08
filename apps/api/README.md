@@ -6,7 +6,7 @@
 - 校验请求体并筛选启用的 `Skill` / `MCP Server`
 - 用 `LangChain` 创建并运行 Agent
 - 根据 `provider` 切换 `GPT / Claude / Gemini / Qwen / Kimi`
-- 将模型输出和工具调用过程通过 SSE 实时推回前端
+- 按需通过 SSE 实时推回，或以 JSON 一次性返回最终结果
 - 在请求结束或中断时释放 MCP 连接等运行时资源
 
 ## 关键文件
@@ -32,15 +32,18 @@ src/
 
 ## 接口入口
 
+- 路由：`POST /api/chat`
+- 返回方式：`application/json`
 - 路由：`POST /api/chat/stream`
-- 控制器：`src/chat/chat.controller.ts`
 - 返回方式：`text/event-stream`（SSE）
+- 控制器：`src/chat/chat.controller.ts`
 
 ## 请求体示例
 
 ```json
 {
   "message": "请解释这次请求的执行逻辑",
+  "stream": false,
   "provider": "openai",
   "model": "gpt-4.1-mini",
   "systemPrompt": "请把回答当成一次 Agent 开发教学",
@@ -60,7 +63,12 @@ src/
 
 ## 执行流程
 
-`ChatService.streamChat()` 的核心步骤是：
+`ChatService.chat()` 与 `ChatService.streamChat()` 共用同一套 Agent 准备逻辑，差别只在执行方式：
+
+- `stream: true` 时走 `agent.streamEvents()`，逐条转发 `meta / token / tool / done / error`
+- `stream: false` 时走 `agent.invoke()`，等待 Agent 结束后一次性返回 `{ meta, content }`
+
+流式分支 `ChatService.streamChat()` 的核心步骤是：
 
 1. 打开 SSE 通道
 2. 过滤启用的 `skills` 与 `mcpServers`
@@ -141,7 +149,9 @@ KIMI_BASE_URL=https://api.moonshot.cn/v1
       "description": "Summarize stdin as markdown",
       "content": "const chunks: string[] = []",
       "enabled": true,
-      "language": "typescript"
+      "language": "typescript",
+      "inputSchema": "{ \"type\": \"object\", \"properties\": { \"topic\": { \"type\": \"string\" } }, \"required\": [\"topic\"] }",
+      "outputSchema": "{ \"type\": \"object\", \"properties\": { \"summary\": { \"type\": \"string\" } }, \"required\": [\"summary\"] }"
     }
   ],
   "references": [
@@ -170,6 +180,8 @@ KIMI_BASE_URL=https://api.moonshot.cn/v1
 
 - 后端会为每个启用的 skill 创建一个临时目录，并写入 `SKILL.md`、`scripts/`、`references/`、`assets/`、`agents/`。
 - 启用的 `scripts/` 文件会注册成 LangChain 动态 Tool；目前支持 `javascript`、`typescript`、`python`。
+- `scripts[].inputSchema` 可选；配置后会以 JSON Schema 形式暴露结构化 Tool 参数，并在运行时校验入参。
+- `scripts[].outputSchema` 可选；配置后脚本必须输出合法 JSON，运行时会按 schema 校验后再返回。
 - `typescript` 脚本会在运行前转译为可执行 JS，再由 Node.js 执行。
 - `references/`、`assets/`、`agents/` 中启用的文件可通过 `read_skill_package_file` Tool 按需读取。
 - 所有 package 文件都会写入临时目录，因此脚本可以通过相对路径读取同 skill 下的 references/assets/agents，即便这些文件未暴露给 Agent。

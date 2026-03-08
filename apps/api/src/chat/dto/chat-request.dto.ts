@@ -91,6 +91,14 @@ export class SkillPackageFileDto {
 export class SkillScriptDto extends SkillPackageFileDto {
   @IsIn(SUPPORTED_SKILL_SCRIPT_LANGUAGES)
   language!: (typeof SUPPORTED_SKILL_SCRIPT_LANGUAGES)[number];
+
+  @IsOptional()
+  @IsString()
+  inputSchema?: string;
+
+  @IsOptional()
+  @IsString()
+  outputSchema?: string;
 }
 
 export class KeyValuePairDto {
@@ -153,6 +161,10 @@ export class ChatRequestDto {
   @IsString()
   @IsNotEmpty()
   message!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  stream?: boolean;
 
   @IsOptional()
   @IsIn(SUPPORTED_MODEL_PROVIDERS)

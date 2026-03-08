@@ -10,6 +10,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@cfworker/json-schema':
+        specifier: ^4.1.1
+        version: 4.1.1
       '@langchain/anthropic':
         specifier: ^1.3.22
         version: 1.3.22(@langchain/core@1.1.31(openai@6.27.0(ws@8.19.0)(zod@4.3.6)))

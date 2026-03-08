@@ -10,12 +10,14 @@ import type { McpDefinition, SkillDefinition } from '@/types/playground'
 
 type PlaygroundStore = {
   apiBaseUrl: string
+  useStreaming: boolean
   provider: 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi'
   model: string
   systemPrompt: string
   skills: SkillDefinition[]
   mcpServers: McpDefinition[]
   setApiBaseUrl: (value: string) => void
+  setUseStreaming: (value: boolean) => void
   setProvider: (value: 'openai' | 'anthropic' | 'google' | 'qwen' | 'kimi') => void
   setModel: (value: string) => void
   setSystemPrompt: (value: string) => void
@@ -46,12 +48,14 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
   persist(
     (set) => ({
       apiBaseUrl: '/api',
+      useStreaming: true,
       provider: DEFAULT_PROVIDER,
       model: DEFAULT_MODEL_BY_PROVIDER[DEFAULT_PROVIDER],
       systemPrompt: '请把回答当成一次 agent 开发学习辅导。',
       skills: [normalizeSkillDefinition(demoSkill)],
       mcpServers: [],
       setApiBaseUrl: (value) => set({ apiBaseUrl: value }),
+      setUseStreaming: (value) => set({ useStreaming: value }),
       setProvider: (value) =>
         set(() => ({
           provider: value,
@@ -102,13 +106,14 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
     }),
     {
       name: 'agent-playground-storage',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => {
         const state = (persistedState as Partial<PlaygroundStore> | undefined) ?? {}
 
         return {
           ...state,
+          useStreaming: state.useStreaming ?? true,
           skills: Array.isArray(state.skills)
             ? state.skills.map((skill) => normalizeSkillDefinition(skill))
             : [normalizeSkillDefinition(demoSkill)],
@@ -116,6 +121,7 @@ export const usePlaygroundStore = create<PlaygroundStore>()(
       },
       partialize: (state) => ({
         apiBaseUrl: state.apiBaseUrl,
+        useStreaming: state.useStreaming,
         provider: state.provider,
         model: state.model,
         systemPrompt: state.systemPrompt,

@@ -18,7 +18,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { streamChat } from '@/lib/chat-api'
+import { chat } from '@/lib/chat-api'
 import { getProviderOption, MODEL_PROVIDER_OPTIONS } from '@/lib/model-providers'
 import { cn, formatTimestamp } from '@/lib/utils'
 import { usePlaygroundStore } from '@/store/use-playground-store'
@@ -27,12 +27,14 @@ import type { ChatMessage, ChatRuntimeMeta } from '@/types/playground'
 function App() {
   const {
     apiBaseUrl,
+    useStreaming,
     provider,
     model,
     systemPrompt,
     skills,
     mcpServers,
     setApiBaseUrl,
+    setUseStreaming,
     setProvider,
     setModel,
     setSystemPrompt,
@@ -117,11 +119,13 @@ function App() {
     abortControllerRef.current = controller
 
     try {
-      await streamChat({
+      await chat({
         apiBaseUrl,
+        stream: useStreaming,
         signal: controller.signal,
         payload: {
           message: nextInput,
+          stream: useStreaming,
           provider,
           model,
           systemPrompt,
@@ -167,7 +171,7 @@ function App() {
         },
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : '流式请求失败。'
+      const message = error instanceof Error ? error.message : '聊天请求失败。'
 
       updateMessage(assistantMessage.id, (current) => ({
         ...current,
@@ -212,7 +216,9 @@ function App() {
             <div className="flex flex-wrap gap-2">
               <Badge variant="secondary">Markdown: Streamdown</Badge>
               <Badge variant="secondary">Storage: Zustand persist</Badge>
-              <Badge variant="secondary">Transport: POST + SSE</Badge>
+              <Badge variant="secondary">
+                Response: {useStreaming ? 'POST + SSE' : 'POST + JSON'}
+              </Badge>
             </div>
 
             <div className="grid gap-4">
@@ -261,6 +267,23 @@ function App() {
                   value={systemPrompt}
                   onChange={(event) => setSystemPrompt(event.target.value)}
                 />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium">响应模式</label>
+                <select
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={useStreaming ? 'stream' : 'blocking'}
+                  onChange={(event) => setUseStreaming(event.target.value === 'stream')}
+                >
+                  <option value="stream">流式 SSE</option>
+                  <option value="blocking">一次性 JSON</option>
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  {useStreaming
+                    ? '实时返回 token 与工具事件，适合演示 Agent 执行过程。'
+                    : '等待 Agent 完成后一次性返回最终答案，逻辑更简单。'}
+                </p>
               </div>
             </div>
 
@@ -312,7 +335,7 @@ function App() {
               <div>
                 <CardTitle>对话</CardTitle>
                 <CardDescription>
-                  前端发 POST，后端用 LangChain Agent 流式返回，页面用 Streamdown 渲染不完整 Markdown。
+                  前端发 POST，后端按开关选择 LangChain Agent 的流式或非流式返回。
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Weather Details"
+  short_description: "Get detailed weather for a user-provided location."
+  default_prompt: "Get the current weather and forecast for the requested area."

@@ -4,6 +4,7 @@
   SkillScriptDefinition,
   SkillScriptLanguage,
 } from '@/types/playground'
+import { validateSkillJsonSchemaText } from '@/lib/skill-json-schema'
 
 export const SKILL_SCRIPT_LANGUAGE_OPTIONS: Array<{
   value: SkillScriptLanguage
@@ -48,6 +49,8 @@ export function createSkillScriptDraft(
     path: nextRelativePath(existingScripts, 'script', extension),
     description: '',
     content: defaultScriptContent(language),
+    inputSchema: '',
+    outputSchema: '',
     enabled: true,
     language,
   })
@@ -113,6 +116,8 @@ export function normalizeSkillScriptDefinition(
   return {
     ...normalizeSkillFileDefinition(input),
     language: normalizeScriptLanguage(input?.language),
+    inputSchema: typeof input?.inputSchema === 'string' ? input.inputSchema : '',
+    outputSchema: typeof input?.outputSchema === 'string' ? input.outputSchema : '',
   }
 }
 
@@ -138,6 +143,22 @@ export function validateSkillPackage(
 
     if (!script.content.trim()) {
       return `scripts/${script.path} 需要脚本内容。`
+    }
+
+    const inputSchemaError = validateSkillJsonSchemaText(script.inputSchema, {
+      kind: 'input',
+      scriptPath: script.path,
+    })
+    if (inputSchemaError) {
+      return inputSchemaError
+    }
+
+    const outputSchemaError = validateSkillJsonSchemaText(script.outputSchema, {
+      kind: 'output',
+      scriptPath: script.path,
+    })
+    if (outputSchemaError) {
+      return outputSchemaError
     }
 
     if (!isSafeRelativePath(script.path)) {

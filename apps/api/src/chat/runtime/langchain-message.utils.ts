@@ -39,11 +39,62 @@ export function readTextOutputFromStreamEvent(
   return text.length > 0 ? text : undefined;
 }
 
+export function readTextOutputFromAgentResult(result: {
+  messages?: unknown;
+  output?: unknown;
+  structuredResponse?: unknown;
+}): string {
+  const lastAssistantMessage = findLastAssistantMessage(result.messages);
+  const messageText = extractTextContent(lastAssistantMessage);
+
+  if (messageText) {
+    return messageText;
+  }
+
+  const outputText = extractTextContent(result.output);
+
+  if (outputText) {
+    return outputText;
+  }
+
+  if (typeof result.structuredResponse === 'string') {
+    return result.structuredResponse;
+  }
+
+  if (result.structuredResponse) {
+    return JSON.stringify(result.structuredResponse, null, 2);
+  }
+
+  return '';
+}
+
 function mapMessageToAgentInput(message: ChatMessageDto): AgentInputMessage {
   return {
     role: message.role,
     content: message.content,
   };
+}
+
+function findLastAssistantMessage(messages: unknown): unknown {
+  if (!isUnknownArray(messages)) {
+    return undefined;
+  }
+
+  return [...messages].reverse().find((message) => isAssistantMessage(message));
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isAssistantMessage(message: unknown): boolean {
+  if (!message || typeof message !== 'object') {
+    return false;
+  }
+
+  const record = message as Record<string, unknown>;
+
+  return record.role === 'assistant' || record.type === 'ai';
 }
 
 function extractTextContent(value: unknown): string {

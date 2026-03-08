@@ -11,7 +11,7 @@ export function buildEnabledSkillSection(skills: SkillDto[]): string {
         'scripts',
         skill.scripts?.filter((script) => script.enabled) ?? [],
         (script) =>
-          `- scripts/${script.path} (${script.language})${script.description ? `: ${script.description}` : ''}`,
+          `- scripts/${script.path} (${script.language}; ${describeScriptContract(script)})${script.description ? `: ${script.description}` : ''}`,
       );
       const referenceLines = formatFileLines(
         'references',
@@ -42,6 +42,18 @@ export function buildEnabledSkillSection(skills: SkillDto[]): string {
       ].join('\n');
     })
     .join('\n\n');
+}
+
+function describeScriptContract(script: {
+  inputSchema?: string;
+  outputSchema?: string;
+}): string {
+  const contract = [
+    script.inputSchema?.trim() ? 'structured input' : 'text input',
+    script.outputSchema?.trim() ? 'structured output' : 'text output',
+  ];
+
+  return contract.join(', ');
 }
 
 function formatFileLines<T extends { path: string; description?: string }>(
